@@ -114,12 +114,36 @@ class KnowledgeBase:
         os.makedirs(self._persist_dir, exist_ok=True)
 
         self._embed_fn = SimpleChineseEmbedding(dim=512)
+        self._prepare_embedding_vocab()
 
         self._client = chromadb.PersistentClient(
             path=self._persist_dir,
             settings=Settings(anonymized_telemetry=False),
         )
         self._initialized = False
+
+    @staticmethod
+    def _blacklist_document(record: dict) -> str:
+        """构造黑名单记录的可检索文档。"""
+        return (
+            "车牌号：" + record["plate_number"] + "。"
+            "类型：" + record["type"] + "。"
+            "描述：" + record["description"] + "。"
+            "来源：" + record["source"] + "。"
+        )
+
+    def _prepare_embedding_vocab(self) -> None:
+        """按首次入库数据重建稳定词典，兼容已有持久化集合。"""
+        path = os.path.join(_DATA_DIR, "blacklist.json")
+        if not os.path.exists(path):
+            logger.warning("无法预构建 Embedding 词典，黑名单数据不存在: %s", path)
+            return
+
+        with open(path, "r", encoding="utf-8") as f:
+            records = json.load(f)
+
+        documents = [self._blacklist_document(record) for record in records]
+        self._embed_fn._build_vocab(documents)
 
     def initialize(self) -> None:
         if self._initialized:
@@ -172,16 +196,12 @@ class KnowledgeBase:
         ids, docs, metadatas = [], [], []
         for i, r in enumerate(records):
             ids.append(f"bl_{i}")
-            docs.append(
-                "车牌号：" + r["plate_number"] + "。"
-                "类型：" + r["type"] + "。"
-                "描述：" + r["description"] + "。"
-                "来源：" + r["source"] + "。"
-            )
+            docs.append(self._blacklist_document(r))
             metadatas.append({
                 "plate_number": r["plate_number"],
                 "type": r["type"],
                 "date": r["date"],
+                "description": r["description"],
                 "status": r["status"],
                 "source": r["source"],
             })
@@ -253,6 +273,22 @@ class KnowledgeBase:
 
     # ── 查询接口 ──
 
+    @staticmethod
+    def _extract_blacklist_description(document: str) -> str:
+        """从旧版黑名单 document 中提取描述字段。"""
+        if not document:
+            return ""
+
+        marker = "描述："
+        source_separator = "。来源："
+        if marker not in document:
+            return ""
+
+        description = document.split(marker, 1)[1]
+        if source_separator in description:
+            description = description.split(source_separator, 1)[0]
+        return description.rstrip("。").strip()
+
     def search_blacklist(self, plate_number: str, n_results: int = 5) -> list[dict]:
         """混合检索：向量召回 + 字符串精确过滤。
 
@@ -277,6 +313,7 @@ class KnowledgeBase:
             results = self._blacklist.query(
                 query_texts=["车牌号 " + plate_number + " 违章 黑名单"],
                 n_results=min(self._blacklist.count(), 15),
+                include=["metadatas", "documents", "distances"],
             )
         except Exception as e:
             logger.error("黑名单搜索失败: %s", e)
@@ -288,6 +325,11 @@ class KnowledgeBase:
         if results["ids"] and results["ids"][0]:
             for i in range(len(results["ids"][0])):
                 meta = results["metadatas"][0][i] if results["metadatas"] else {}
+                document = (
+                    results["documents"][0][i]
+                    if results.get("documents") and results["documents"][0]
+                    else ""
+                )
                 distance = (
                     results["distances"][0][i]
                     if results["distances"] and results["distances"][0]
@@ -313,7 +355,8 @@ class KnowledgeBase:
                     "plate_number": result_plate,
                     "type": meta.get("type", ""),
                     "date": meta.get("date", ""),
-                    "description": meta.get("description", ""),
+                    "description": meta.get("description", "")
+                    or self._extract_blacklist_description(document),
                     "status": meta.get("status", ""),
                     "source": meta.get("source", ""),
                     "distance": round(distance, 4),
