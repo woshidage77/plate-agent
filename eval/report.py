@@ -22,7 +22,22 @@ def generate_text_report(report: EvalReport) -> str:
     w(f"  完全正确:   {report.correct}")
     w(f"  整体准确率: {report.accuracy:.1%}")
     w(f"  字符准确率: {report.char_accuracy:.1%}")
+    w(f"  字符错误率: {report.char_error_rate:.1%}（编辑距离）")
+    w(f"  流程成功率: {report.pipeline_success_rate:.1%}")
+    w(f"  系统异常:   {report.system_errors}")
+    w(f"  等待复核:   {report.review_required}")
     w(f"  平均耗时:   {report.avg_time_ms:.0f} ms")
+    w(f"  P95耗时:    {report.p95_time_ms:.0f} ms")
+    w("")
+
+    w("【安全门控】")
+    w(f"  自动放行:   {report.automatic_decisions}/{report.successful_runs} "
+      f"({report.automatic_coverage:.1%})")
+    w(f"  自动精确率: {report.automatic_correct}/{report.automatic_decisions} "
+      f"({report.automatic_precision:.1%})")
+    w(f"  错误被拦截: {report.reviewed_incorrect}/{report.incorrect_predictions} "
+      f"({report.error_interception_rate:.1%})")
+    w(f"  正确但复核: {report.over_reviewed_correct}")
     w("")
 
     w("【按条件分组准确率】")
@@ -67,7 +82,12 @@ def generate_text_report(report: EvalReport) -> str:
 
     for r in report.details:
         char_acc = f"{r.char_correct}/{r.char_total}"
-        status = "OK" if r.correct else "MISS"
+        if r.error:
+            status = "ERROR"
+        elif r.awaiting_human:
+            status = "REVIEW"
+        else:
+            status = "OK" if r.correct else "MISS"
         cond = r.conditions.get("type", "?")
         if report.judge_enabled and r.judge_recognition >= 0:
             w(f"  {r.image_id:3d}  {r.ground_truth:<10s} {r.predicted:<10s} {status:>4s} {char_acc:>6s} {r.pipeline_time_ms:5.0f}ms  {r.judge_recognition:4.1f}  {cond}")
@@ -95,7 +115,25 @@ def generate_markdown_report(report: EvalReport) -> str:
     w(f"| 完全正确 | {report.correct} |")
     w(f"| 整体准确率 | {report.accuracy:.1%} |")
     w(f"| 字符准确率 | {report.char_accuracy:.1%} |")
+    w(f"| 字符错误率（编辑距离） | {report.char_error_rate:.1%} |")
+    w(f"| 流程成功率 | {report.pipeline_success_rate:.1%} |")
+    w(f"| 系统异常 | {report.system_errors} |")
+    w(f"| 等待复核 | {report.review_required} |")
     w(f"| 平均耗时 | {report.avg_time_ms:.0f} ms |")
+    w(f"| P95耗时 | {report.p95_time_ms:.0f} ms |")
+    w("")
+
+    w("## 安全门控")
+    w("")
+    w("| 指标 | 值 |")
+    w("|------|----|")
+    w(f"| 自动放行覆盖率 | {report.automatic_decisions}/{report.successful_runs} "
+      f"= {report.automatic_coverage:.1%} |")
+    w(f"| 自动放行精确率 | {report.automatic_correct}/{report.automatic_decisions} "
+      f"= {report.automatic_precision:.1%} |")
+    w(f"| 错误拦截率 | {report.reviewed_incorrect}/{report.incorrect_predictions} "
+      f"= {report.error_interception_rate:.1%} |")
+    w(f"| 正确但进入复核 | {report.over_reviewed_correct} |")
     w("")
 
     if report.judge_enabled:
@@ -122,6 +160,15 @@ def generate_markdown_report(report: EvalReport) -> str:
             w(f"| {cond_type} | {c["correct"]} | {c["total"]} | {acc:.1%} |")
     w("")
 
+    w("## 黑名单命中")
+    w("")
+    if report.blacklist_total > 0:
+        w(f"- 预期命中：{report.blacklist_total}")
+        w(f"- 实际命中：{report.blacklist_hits}")
+    else:
+        w("测试集中无黑名单车辆。")
+    w("")
+
     w("## 逐张详情")
     w("")
     if report.judge_enabled:
@@ -133,7 +180,12 @@ def generate_markdown_report(report: EvalReport) -> str:
 
     for r in report.details:
         char_acc = f"{r.char_correct}/{r.char_total}"
-        status = "OK" if r.correct else "MISS"
+        if r.error:
+            status = "ERROR"
+        elif r.awaiting_human:
+            status = "REVIEW"
+        else:
+            status = "OK" if r.correct else "MISS"
         cond = r.conditions.get("type", "?")
         if report.judge_enabled and r.judge_recognition >= 0:
             w(f"| {r.image_id} | {r.ground_truth} | {r.predicted} | {status} | {char_acc} | {r.pipeline_time_ms:.0f}ms | {r.judge_recognition:.1f} | {cond} |")

@@ -61,20 +61,24 @@ async def main():
         print(f"  限制:     前 {args.limit} 张")
     print()
 
-    # 跑评测
-    report = await evaluator.run(limit=args.limit, verbose=not args.quiet, judge=judge)
+    try:
+        # 跑评测
+        report = await evaluator.run(limit=args.limit, verbose=not args.quiet, judge=judge)
 
-    # 输出报告
-    text_report = generate_text_report(report)
-    print(text_report)
+        # 输出报告
+        text_report = generate_text_report(report)
+        print(text_report)
 
-    # 可选：输出 Markdown
-    if args.output:
-        md_report = generate_markdown_report(report)
-        out_path = os.path.join(base_dir, args.output)
-        with open(out_path, "w", encoding="utf-8") as f:
-            f.write(md_report)
-        print(f"\nMarkdown 报告已保存: {out_path}")
+        # 可选：输出 Markdown
+        if args.output:
+            md_report = generate_markdown_report(report)
+            out_path = os.path.join(base_dir, args.output)
+            with open(out_path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(md_report)
+            print(f"\nMarkdown 报告已保存: {out_path}")
+    finally:
+        await memory_service.close()
+        await session_service.close()
 
 
 if __name__ == "__main__":

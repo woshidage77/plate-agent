@@ -2,6 +2,13 @@
 
 import cv2
 import numpy as np
+from pathlib import Path
+
+
+def _derived_image_path(image_path: str, label: str) -> str:
+    path = Path(image_path)
+    suffix = path.suffix or ".jpg"
+    return str(path.with_name(f"{path.stem}_{label}{suffix}"))
 
 
 def tool_gaussian_blur(image_path: str, kernel_size: int = 5) -> dict:
@@ -25,7 +32,7 @@ def tool_gaussian_blur(image_path: str, kernel_size: int = 5) -> dict:
         kernel_size += 1
     
     blurred = cv2.GaussianBlur(img, (kernel_size, kernel_size), 0)
-    output_path = image_path.replace(".jpg", "_blurred.jpg")
+    output_path = _derived_image_path(image_path, "blurred")
     cv2.imwrite(output_path, blurred)
     
     return {"status": "ok", "output_path": output_path}
@@ -47,7 +54,7 @@ def tool_grayscale(image_path: str) -> dict:
         return {"status": "error", "message": f"无法读取图像: {image_path}"}
     
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    output_path = image_path.replace(".jpg", "_gray.jpg")
+    output_path = _derived_image_path(image_path, "gray")
     cv2.imwrite(output_path, gray)
     
     return {"status": "ok", "output_path": output_path}
@@ -69,7 +76,7 @@ def tool_binarize_otsu(image_path: str) -> dict:
         return {"status": "error", "message": f"无法读取图像: {image_path}"}
     
     threshold, binary = cv2.threshold(img, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-    output_path = image_path.replace(".jpg", "_binary.jpg")
+    output_path = _derived_image_path(image_path, "binary")
     cv2.imwrite(output_path, binary)
     
     return {"status": "ok", "output_path": output_path, "threshold": int(threshold)}
@@ -93,7 +100,7 @@ def tool_edge_detect_canny(image_path: str, low_threshold: int = 50, high_thresh
         return {"status": "error", "message": f"无法读取图像: {image_path}"}
     
     edges = cv2.Canny(img, low_threshold, high_threshold)
-    output_path = image_path.replace(".jpg", "_edges.jpg")
+    output_path = _derived_image_path(image_path, "edges")
     cv2.imwrite(output_path, edges)
     
     return {"status": "ok", "output_path": output_path}
@@ -124,7 +131,7 @@ def tool_affine_correct(image_path: str) -> dict:
     matrix = cv2.getRotationMatrix2D(center, angle, 1.0)
     corrected = cv2.warpAffine(img, matrix, (w, h))
     
-    output_path = image_path.replace(".jpg", "_corrected.jpg")
+    output_path = _derived_image_path(image_path, "corrected")
     cv2.imwrite(output_path, corrected)
     
     return {"status": "ok", "output_path": output_path, "angle": angle}

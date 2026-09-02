@@ -4,9 +4,8 @@
     1. Session 持久化：同一 session_id 的多轮对话共享上下文
     2. Memory 跨会话：新 session 可以检索到旧 session 的历史事件
 
-用法:
-    cd D:/codex_prorject/ai_project/xiniuniaojia/plate-agent
-    python -m agent.main_graph
+用法（在仓库根目录运行）:
+    python -m scripts.main_graph
 """
 
 import asyncio

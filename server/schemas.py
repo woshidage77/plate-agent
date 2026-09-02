@@ -1,6 +1,6 @@
 ﻿"""PlateAgent API Schemas — Pydantic 请求/响应模型"""
 
-from typing import Optional
+from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 
@@ -27,6 +27,20 @@ class RecognizeRequest(BaseModel):
     image_path: str = Field(..., description="车牌图片路径")
     user_id: str = Field(default="anonymous", description="用户标识")
     session_id: Optional[str] = Field(default=None, description="会话ID")
+
+
+class RecognizeReviewRequest(BaseModel):
+    """Resume a paused recognition graph with an explicit human decision."""
+
+    user_id: str = Field(default="anonymous", description="用户标识")
+    session_id: str = Field(..., min_length=1, description="待恢复的会话ID")
+    interrupt_id: str = Field(..., min_length=1, description="review_required事件返回的中断ID")
+    status: Literal["approved", "rejected"] = Field(..., description="人工复核决定")
+    corrected_plate: Optional[str] = Field(
+        default=None,
+        max_length=16,
+        description="批准时填写的人工确认车牌号",
+    )
 
 
 class HistoryRequest(BaseModel):

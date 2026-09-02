@@ -1,76 +1,100 @@
 ﻿"""RAG 知识库与 Memory 检索 FunctionTools — Day 5 接入 ChromaDB"""
 
+import logging
 from typing import Optional
 
 from trpc_agent_sdk.context import InvocationContext
 
 
+logger = logging.getLogger(__name__)
+
+
 def tool_search_blacklist(plate_number: str) -> dict:
     """在车辆违章黑名单知识库中检索指定车牌。
 
-    通过 ChromaDB 向量检索，查询车牌是否命中违章黑名单、
-    肇事逃逸、盗抢车辆等记录。支持模糊匹配——即使查询格式
-    与录入格式不完全一致也能命中。
+    使用Demo JSON做精确事实判断；ChromaDB只召回相似候选，
+    不允许用向量距离直接确认黑名单命中。
 
     Args:
         plate_number: 完整车牌号，如 "京B12345"
     Returns:
-        dict: {"status": "ok", "hit": bool,
-               "records": [{"plate_number": str, "type": str, "date": str,
-                            "description": str, "status": str, "source": str,
-                            "distance": float}, ...]}
-        distance <= 0.0 or plate_number in [r["plate_number"] for r in results[:1]] 视为命中
+        dict: ``records`` contains only exact facts from Demo JSON;
+        ``candidates`` contains non-authoritative ChromaDB recall results.
     """
-    try:
-        from agent.knowledge.loader import get_knowledge_base
+    from agent.plate_validation import validate_plate_number
 
-        kb = get_knowledge_base()
-        results = kb.search_blacklist(plate_number, n_results=5)
+    validation = validate_plate_number(plate_number)
+    if not validation.valid:
+        return {
+            "status": "invalid",
+            "hit": False,
+            "records": [],
+            "candidates": [],
+            "authority_source": "demo_json",
+            "candidate_source": "chromadb",
+            "message": validation.message,
+        }
+
+    normalized_plate = validation.normalized
+
+    try:
+        from agent.knowledge.loader import find_blacklist_exact
+
+        exact_record = find_blacklist_exact(normalized_plate)
     except Exception as e:
         return {
             "status": "error",
             "hit": False,
             "records": [],
-            "message": f"黑名单查询失败: {str(e)}",
+            "candidates": [],
+            "authority_source": "demo_json",
+            "candidate_source": "chromadb",
+            "message": f"黑名单事实源查询失败: {str(e)}",
         }
 
-    # distance <= 0.0 or plate_number in [r["plate_number"] for r in results[:1]] 视为命中（向量距离阈值）
-    hits = [r for r in results if r["distance"] < 1.5]
-
-    if not hits:
+    if exact_record is not None:
         return {
             "status": "ok",
-            "hit": False,
-            "records": [],
-            "message": f"车牌 {plate_number} 未命中黑名单",
+            "hit": True,
+            "records": [exact_record],
+            "candidates": [],
+            "authority_source": "demo_json",
+            "candidate_source": "chromadb",
+            "message": f"车牌 {normalized_plate} 精确命中黑名单",
         }
+
+    candidates = []
+    candidate_status = "ok"
+    try:
+        from agent.knowledge.loader import get_knowledge_base
+
+        kb = get_knowledge_base()
+        candidates = kb.search_blacklist(normalized_plate, n_results=5)
+    except Exception as e:
+        candidate_status = "unavailable"
+        logger.warning("Blacklist candidate recall failed: %s", e)
 
     return {
         "status": "ok",
-        "hit": True,
-        "records": [
-            {
-                "plate_number": r["plate_number"],
-                "type": r["type"],
-                "date": r["date"],
-                "description": r["description"],
-                "status": r["status"],
-                "source": r["source"],
-            }
-            for r in hits
-        ],
+        "hit": False,
+        "records": [],
+        "candidates": candidates,
+        "candidate_status": candidate_status,
+        "authority_source": "demo_json",
+        "candidate_source": "chromadb",
+        "message": f"车牌 {normalized_plate} 未命中黑名单",
     }
 
 
-def tool_lookup_confusion(svm_char: str) -> dict:
-    """查询 SVM 识别字符的易混淆候选列表。
+def tool_lookup_confusion(ocr_char: str) -> dict:
+    """查询 OCR 识别字符的易混淆候选列表。
 
-    用于 LLM 二次校验时提供参考候选字符：当 SVM 对某个字符
+    用于 VLM/人工二次校验时提供参考候选字符：当 OCR 对某个字符
     置信度不足时，从 ChromaDB 检索该字符的常见混淆字符，
-    供 LLM 在图像复核时参考。
+    供视觉模型或人工查看图片时参考。候选本身不能决定替换。
 
     Args:
-        svm_char: SVM 识别出的字符，如 "0"、"京"
+        ocr_char: OCR 识别出的字符，如 "0"、"京"
     Returns:
         dict: {
             "status": "ok",
@@ -82,11 +106,11 @@ def tool_lookup_confusion(svm_char: str) -> dict:
         from agent.knowledge.loader import get_knowledge_base
 
         kb = get_knowledge_base()
-        pairs = kb.search_confusion_chars(svm_char, n_results=5)
+        pairs = kb.search_confusion_chars(ocr_char, n_results=5)
     except Exception as e:
         return {
             "status": "error",
-            "char": svm_char,
+            "char": ocr_char,
             "candidates": [],
             "message": f"混淆字符查询失败: {str(e)}",
         }
@@ -97,9 +121,9 @@ def tool_lookup_confusion(svm_char: str) -> dict:
     for p in pairs:
         if p["distance"] > 1.2:
             continue
-        # 找出和 svm_char 配对的另一个字符
-        other = p["char2"] if p["char1"] == svm_char else p["char1"]
-        if other not in seen and other != svm_char:
+        # 找出和 OCR 字符配对的另一个候选字符
+        other = p["char2"] if p["char1"] == ocr_char else p["char1"]
+        if other not in seen and other != ocr_char:
             seen.add(other)
             candidates.append({
                 "char": other,
@@ -108,7 +132,7 @@ def tool_lookup_confusion(svm_char: str) -> dict:
 
     return {
         "status": "ok",
-        "char": svm_char,
+        "char": ocr_char,
         "candidates": candidates,
     }
 

@@ -1,9 +1,9 @@
 ﻿"""PlateAgent ChromaDB 知识库加载器 — Day 5
 
 三个知识集合：
-    blacklist      — 车辆违章黑名单（向量检索）
+    blacklist      — 车辆违章黑名单候选索引（不承担命中事实判断）
     plate_specs    — 车牌号牌规范文档（RAG 查询）
-    confusion_chars — SVM 易混淆字符对照表
+    confusion_chars — OCR 易混淆字符对照表
 
 Embedding 策略：
     使用 sklearn TfidfVectorizer 做字符级 n-gram 向量化。
@@ -33,6 +33,23 @@ _DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 COLLECTION_BLACKLIST = "plate_blacklist"
 COLLECTION_PLATE_SPECS = "plate_specs"
 COLLECTION_CONFUSION = "confusion_chars"
+
+
+def find_blacklist_exact(plate_number: str) -> Optional[dict]:
+    """Read the Demo JSON authority and return one exact plate record.
+
+    ChromaDB remains useful for candidate recall, but a vector distance is not
+    authoritative evidence that a vehicle is on the blacklist.
+    """
+
+    path = os.path.join(_DATA_DIR, "blacklist.json")
+    with open(path, "r", encoding="utf-8") as file:
+        records = json.load(file)
+
+    for record in records:
+        if record.get("plate_number") == plate_number:
+            return dict(record)
+    return None
 
 # ── 自定义 Embedding Function ──
 
@@ -153,7 +170,7 @@ class KnowledgeBase:
 
         self._blacklist = self._client.get_or_create_collection(
             name=COLLECTION_BLACKLIST,
-            metadata={"description": "车辆违章黑名单"},
+            metadata={"description": "车辆违章黑名单候选索引，非权威事实源"},
             embedding_function=self._embed_fn,
         )
         self._plate_specs = self._client.get_or_create_collection(
@@ -163,7 +180,7 @@ class KnowledgeBase:
         )
         self._confusion = self._client.get_or_create_collection(
             name=COLLECTION_CONFUSION,
-            metadata={"description": "SVM 易混淆字符对照表"},
+            metadata={"description": "OCR 易混淆字符对照表"},
             embedding_function=self._embed_fn,
         )
 
@@ -290,7 +307,7 @@ class KnowledgeBase:
         return description.rstrip("。").strip()
 
     def search_blacklist(self, plate_number: str, n_results: int = 5) -> list[dict]:
-        """混合检索：向量召回 + 字符串精确过滤。
+        """召回相似黑名单候选，不执行权威命中判断。
 
         步骤：
             1. 向量检索粗筛（字符 n-gram 相似度）
@@ -298,8 +315,7 @@ class KnowledgeBase:
             3. 精确过滤：只保留数字部分匹配的记录
             4. 完全匹配的记录排在最前面
 
-        这体现了生产 RAG 的核心模式：
-        Embedding 负责"语义相似"的召回，确定性规则负责"精确匹配"的排序。
+        返回值只能用于解释和复核候选；权威命中由外部精确事实源完成。
         """
         self.initialize()
 
@@ -477,8 +493,6 @@ def reset_knowledge_base() -> None:
     if _kb_instance is not None:
         _kb_instance.reset()
     _kb_instance = None
-
-
 
 
 

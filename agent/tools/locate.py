@@ -2,6 +2,7 @@
 
 import cv2
 import numpy as np
+from pathlib import Path
 
 
 def tool_morphology_locate(image_path: str) -> dict:
@@ -100,7 +101,10 @@ def tool_color_locate(image_path: str, candidates: list) -> dict:
         h = min(img.shape[0] - y, int(h * 1.1))
         
         plate = img[y:y+h, x:x+w]
-        output_path = image_path.replace(".jpg", "_plate.jpg")
+        input_path = Path(image_path)
+        output_path = str(input_path.with_name(
+            f"{input_path.stem}_plate{input_path.suffix or '.jpg'}"
+        ))
         cv2.imwrite(output_path, plate)
         
         return {

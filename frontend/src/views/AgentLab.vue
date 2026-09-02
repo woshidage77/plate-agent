@@ -1,7 +1,7 @@
 <template>
   <div class="agent-lab">
     <h2>AI 实验室</h2>
-    <p class="subtitle">基于 tRPC-Agent 的 6 节点识别流水线 + 多轮对话</p>
+    <p class="subtitle">基于 tRPC-Agent 的 7 节点识别、校验与人工复核流水线</p>
 
     <div class="lab-layout">
       <div class="left-panel">
@@ -15,7 +15,7 @@
           </div>
         </div>
         <div class="custom-path">
-          <input v-model="customPath" placeholder="或输入绝对路径..." />
+          <input v-model="customPath" placeholder="或输入项目内相对路径..." />
         </div>
       </div>
 
@@ -50,6 +50,21 @@
                 </div>
                 <div v-if="step.detail" class="step-detail">{{ step.detail }}</div>
               </div>
+            </div>
+          </div>
+
+          <div v-if="reviewRequest" class="review-card">
+            <h4>需要人工复核</h4>
+            <p>{{ reviewRequest.reason || '识别证据不足' }}</p>
+            <div class="review-source">
+              OCR 候选：<strong>{{ reviewRequest.current_plate || reviewRequest.ocr_plate || '-' }}</strong>
+            </div>
+            <input v-model="reviewPlate" maxlength="16" placeholder="输入人工确认的车牌号" />
+            <div class="review-actions">
+              <button @click="submitReview('approved')" :disabled="reviewing || !reviewPlate.trim()">
+                {{ reviewing ? '提交中...' : '确认并继续' }}
+              </button>
+              <button class="reject" @click="submitReview('rejected')" :disabled="reviewing">拒绝结果</button>
             </div>
           </div>
 
@@ -117,15 +132,49 @@ function selectImage(img) { selectedImage.value = img }
 
 const activeTab = ref('pipeline')
 const recognizing = ref(false)
+const reviewing = ref(false)
 const pipelineSteps = ref([])
 const finalResult = ref(null)
-const typeIcon = (t) => ({ tool_call: 'TOOL', tool_result: 'RESULT', text_delta: 'TEXT', final: 'DONE', error: 'ERR', done: 'END' }[t] || '-')
+const reviewRequest = ref(null)
+const reviewPlate = ref('')
+const typeIcon = (t) => ({ tool_call: 'TOOL', tool_result: 'RESULT', text_delta: 'TEXT', review_required: 'REVIEW', final: 'DONE', error: 'ERR', done: 'END' }[t] || '-')
+
+async function consumePipelineStream(resp) {
+  if (!resp.ok) {
+    const detail = await resp.text()
+    throw new Error(detail || `HTTP ${resp.status}`)
+  }
+  const reader = resp.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let currentEvent = ''
+
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split('\n')
+    buffer = lines.pop() || ''
+    for (const line of lines) {
+      const trimmed = line.trim()
+      if (trimmed.startsWith('event: ')) {
+        currentEvent = trimmed.slice(7)
+      } else if (trimmed.startsWith('data: ')) {
+        try {
+          handleSSE(currentEvent, JSON.parse(trimmed.slice(6)))
+        } catch {}
+      }
+    }
+  }
+}
 
 async function startRecognize() {
   if (!selectedImage.value) return
   recognizing.value = true
   pipelineSteps.value = []
   finalResult.value = null
+  reviewRequest.value = null
+  reviewPlate.value = ''
 
   const imgPath = customPath.value || ('test_images/' + selectedImage.value)
   addStep('tool_call', '开始识别 pipeline', imgPath)
@@ -140,29 +189,7 @@ async function startRecognize() {
         session_id: 'sess-' + Date.now()
       })
     })
-    const reader = resp.body.getReader()
-    const decoder = new TextDecoder()
-    let buffer = ''
-    let currentEvent = ''
-
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      buffer += decoder.decode(value, { stream: true })
-      const lines = buffer.split('\n')
-      buffer = lines.pop() || ''
-      for (const line of lines) {
-        const trimmed = line.trim()
-        if (trimmed.startsWith('event: ')) {
-          currentEvent = trimmed.slice(7)
-        } else if (trimmed.startsWith('data: ')) {
-          try {
-            const payload = JSON.parse(trimmed.slice(6))
-            handleSSE(currentEvent, payload)
-          } catch {}
-        }
-      }
-    }
+    await consumePipelineStream(resp)
   } catch (e) {
     addStep('error', '请求失败', e.message)
   }
@@ -176,7 +203,12 @@ function handleSSE(eventType, payload) {
     addStep('tool_call', '调用: ' + (payload.name || '?'), JSON.stringify(payload.args || {}).slice(0, 200))
   } else if (eventType === 'tool_result') {
     addStep('tool_result', '返回: ' + (payload.name || '?'), (payload.result || '').slice(0, 200))
+  } else if (eventType === 'review_required') {
+    reviewRequest.value = payload
+    reviewPlate.value = payload.current_plate || payload.ocr_plate || ''
+    addStep('review_required', '等待人工复核', payload.reason || '')
   } else if (eventType === 'final') {
+    reviewRequest.value = null
     finalResult.value = payload
     addStep('final', '识别完成', payload.plate_number || '')
   } else if (eventType === 'error') {
@@ -184,6 +216,29 @@ function handleSSE(eventType, payload) {
   } else if (eventType === 'done') {
     addStep('done', '流结束', payload.session_id || '')
   }
+}
+
+async function submitReview(status) {
+  if (!reviewRequest.value || reviewing.value) return
+  reviewing.value = true
+  try {
+    const resp = await fetch('/agent-api/recognize/review', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        user_id: 'demo-user',
+        session_id: reviewRequest.value.session_id,
+        interrupt_id: reviewRequest.value.interrupt_id,
+        status,
+        corrected_plate: status === 'approved' ? reviewPlate.value.trim() : null
+      })
+    })
+    await consumePipelineStream(resp)
+    if (status === 'rejected') reviewRequest.value = null
+  } catch (e) {
+    addStep('error', '复核提交失败', e.message)
+  }
+  reviewing.value = false
 }
 
 function addStep(type, label, detail) {
@@ -304,7 +359,16 @@ h2 { font-size: 22px; font-weight: 600; color: #e0e0e0; }
 .step-tool_call .step-icon { color: #ff9800; }
 .step-tool_result .step-icon { color: #4caf50; }
 .step-error .step-icon { color: #ef5350; }
+.step-review_required .step-icon { color: #ffca28; }
 .step-final .step-icon { color: #4fc3f7; }
+.review-card { background: #2b2414; border: 1px solid #8d6e20; border-radius: 8px; padding: 14px; margin-bottom: 16px; }
+.review-card h4 { color: #ffca28; margin-bottom: 6px; }
+.review-card p, .review-source { color: #c8b784; font-size: 12px; margin-bottom: 8px; }
+.review-card input { width: 100%; padding: 9px 10px; background: #0f1923; border: 1px solid #8d6e20; border-radius: 6px; color: #e0e0e0; margin-bottom: 10px; }
+.review-actions { display: flex; gap: 8px; }
+.review-actions button { padding: 8px 14px; background: #ffca28; color: #1b1b1b; border: none; border-radius: 6px; cursor: pointer; }
+.review-actions button.reject { background: #5a3030; color: #ffcdd2; }
+.review-actions button:disabled { opacity: 0.5; cursor: default; }
 .result-card { background: #0f1923; border: 1px solid #2a3a4a; border-radius: 8px; padding: 16px; }
 .result-card h4 { font-size: 14px; color: #4fc3f7; margin-bottom: 10px; }
 .result-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }

@@ -1,61 +1,54 @@
-﻿"""PlateAgent GraphAgent — 6节点确定性流水线 + Tesseract OCR 识别
+"""PlateAgent GraphAgent — seven-node recognition and review workflow.
 
-v2 变更：
-    - 识别引擎从逐字符 SVM 切换为 Tesseract 整牌 OCR
-    - 保留条件路由（human_review / llm_verify / format_output）
+The Graph control flow mirrors real data dependencies:
 
-图结构（v2）：
-    preprocess -> locate -> segment -> recognize
-                                          |
-                     +--------------------+--------------------+
-                     |                    |                    |
-              needs_human=true    needs_verify=true    otherwise
-                     |                    |                    |
-              human_review         llm_verify           format_output
-                     |                    |
-              format_output         format_output
+    preprocess -> locate -> recognize -> validate
+                                         |
+                    +--------------------+--------------------+
+                    |                    |                    |
+                 human                verify               output/error
+                    |                    |
+                    +------ human <-----+
+                              |
+                           output
+
+The vertical-projection segmentation tool remains available to the chat Agent
+for experiments, but it is not presented as a mandatory OCR dependency until
+an evaluation proves that its output improves recognition.
 """
 
-from typing import Any, Dict
-
 from trpc_agent_sdk.agents import LlmAgent
-from trpc_agent_sdk.dsl.graph import (
-    GraphAgent,
-    NodeConfig,
-    STATE_KEY_LAST_RESPONSE,
-    STATE_KEY_USER_INPUT,
-    StateGraph,
-)
+from trpc_agent_sdk.dsl.graph import GraphAgent, NodeConfig, StateGraph
 from trpc_agent_sdk.models import OpenAIModel
 from trpc_agent_sdk.tools import FunctionTool
 
 from .config import get_model_config
-from .graph_state import PlateState
 from .graph_nodes import (
-    preprocess_node,
-    locate_node,
-    segment_node,
-    recognize_node,
+    format_output_node,
     human_review_node,
     llm_verify_node,
-    format_output_node,
+    locate_node,
+    preprocess_node,
+    recognize_node,
+    validate_result_node,
 )
+from .graph_state import PlateState
+from .tools.knowledge import tool_lookup_confusion, tool_query_history, tool_search_blacklist
+from .tools.locate import tool_color_locate, tool_morphology_locate
 from .tools.preprocess import (
-    tool_gaussian_blur,
-    tool_grayscale,
+    tool_affine_correct,
     tool_binarize_otsu,
     tool_edge_detect_canny,
-    tool_affine_correct,
+    tool_gaussian_blur,
+    tool_grayscale,
 )
-from .tools.locate import tool_morphology_locate, tool_color_locate
+from .tools.recognize import tool_tesseract_ocr
 from .tools.segment import tool_vertical_projection
-from .tools.recognize import tool_tesseract_ocr, tool_svm_predict, tool_llm_verify
-from .tools.knowledge import tool_search_blacklist, tool_query_history, tool_lookup_confusion
 
 
-# ── 聊天对话 Agent ──
 def _create_chat_agent() -> LlmAgent:
-    """创建对话入口 LlmAgent。"""
+    """Create the flexible chat/tool entry point."""
+
     api_key, base_url, model_name = get_model_config()
     model = OpenAIModel(model_name=model_name, api_key=api_key, base_url=base_url)
 
@@ -69,8 +62,6 @@ def _create_chat_agent() -> LlmAgent:
         FunctionTool(tool_color_locate),
         FunctionTool(tool_vertical_projection),
         FunctionTool(tool_tesseract_ocr),
-        FunctionTool(tool_svm_predict),
-        FunctionTool(tool_llm_verify),
         FunctionTool(tool_search_blacklist),
         FunctionTool(tool_lookup_confusion),
         FunctionTool(tool_query_history),
@@ -78,117 +69,130 @@ def _create_chat_agent() -> LlmAgent:
 
     return LlmAgent(
         name="plate_chat",
-        description="PlateAgent 对话入口，处理车牌识别请求和闲聊",
+        description="PlateAgent chat entry point for explanations and registered tools",
         model=model,
-        instruction="""你是 PlateAgent 对话助手。
-如果用户发来车牌图片路径，引导用户使用识别流水线。
-对于一般性问题和闲聊，直接简洁回复。""",
+        instruction=(
+            "你是 PlateAgent 对话助手。车牌识别必须使用确定性识别流水线；"
+            "不要把向量候选描述为权威黑名单命中，也不要声称文本模型看过图片。"
+            "一般问题直接简洁回答。"
+        ),
         tools=tools,
     )
 
 
-# ── 条件路由函数 ──
+def _route_after_validate(state: PlateState) -> str:
+    """Route using the explicit decision produced by validate_result_node."""
 
-def _route_after_recognize(state: PlateState) -> str:
-    """三级路由：根据置信度分派到不同路径。
-
-    State 字段：
-        recognize_chars[i].confidence < 0.5   -> human_review (中断人工确认)
-        needs_llm_verify=True                 -> llm_verify   (RAG 复核)
-        otherwise                             -> format_output (直接输出)
-    """
-    recognize_chars = state.get("recognize_chars", [])
-
-    # 检查是否有极低置信度字符（< 0.5）
-    has_very_low = any(
-        r.get("confidence", 0.0) < 0.5 for r in recognize_chars
-    )
-    if has_very_low:
-        return "human"
-
-    # 检查是否需要 LLM 复核（0.5 ~ 0.85）
-    if state.get("needs_llm_verify", False):
-        return "verify"
-
-    return "output"
+    decision = state.get("route_decision", "error")
+    return decision if decision in {"human", "verify", "output", "error"} else "error"
 
 
-# ── 图构建 ──
+def _route_after_verify(state: PlateState) -> str:
+    """Only evidence marked verified may bypass human review."""
+
+    return "output" if state.get("verification_status") == "verified" else "human"
+
+
 def _build_recognition_graph() -> StateGraph:
-    """构建车牌识别 6 节点流水线图（v2: Tesseract OCR 版）。"""
+    """Build the seven-node deterministic recognition/review graph."""
+
     graph = StateGraph(PlateState)
 
-    # ── 添加节点 ──
     graph.add_node(
-        "preprocess", preprocess_node,
-        config=NodeConfig(name="preprocess",
-                         description="高斯滤波->灰度->二值->Canny->仿射校正"),
+        "preprocess",
+        preprocess_node,
+        config=NodeConfig(
+            name="preprocess",
+            description="为定位生成降噪、灰度、二值和边缘图，同时保留原图",
+        ),
     )
     graph.add_node(
-        "locate", locate_node,
-        config=NodeConfig(name="locate",
-                         description="形态学粗定位 + HSV 精定位"),
+        "locate",
+        locate_node,
+        config=NodeConfig(
+            name="locate",
+            description="在检测图上找候选坐标，并从原始彩色图裁剪车牌区域",
+        ),
     )
     graph.add_node(
-        "segment", segment_node,
-        config=NodeConfig(name="segment",
-                         description="垂直投影字符分割"),
+        "recognize",
+        recognize_node,
+        config=NodeConfig(
+            name="recognize",
+            description="对定位后的车牌区域生成并选择Tesseract OCR候选",
+        ),
     )
     graph.add_node(
-        "recognize", recognize_node,
-        config=NodeConfig(name="recognize",
-                         description="Tesseract OCR 整牌识别 + 置信度评估"),
+        "validate",
+        validate_result_node,
+        config=NodeConfig(
+            name="validate",
+            description="确定性车牌格式与置信度校验",
+        ),
     )
     graph.add_node(
-        "human_review", human_review_node,
-        config=NodeConfig(name="human_review",
-                         description="极低置信度 (<0.5) 触发人工确认 — interrupt 模式"),
+        "human_review",
+        human_review_node,
+        config=NodeConfig(
+            name="human_review",
+            description="格式非法或证据不足时interrupt暂停并等待人工回填",
+        ),
     )
     graph.add_node(
-        "llm_verify", llm_verify_node,
-        config=NodeConfig(name="llm_verify",
-                         description="RAG 混淆字符二次校验"),
+        "llm_verify",
+        llm_verify_node,
+        config=NodeConfig(
+            name="llm_verify",
+            description="收集混淆候选；没有视觉证据时转人工，不自动改字",
+        ),
     )
     graph.add_node(
-        "format_output", format_output_node,
-        config=NodeConfig(name="format_output",
-                         description="拼接结果 + 黑名单 + [?]标注"),
+        "format_output",
+        format_output_node,
+        config=NodeConfig(
+            name="format_output",
+            description="校验后输出并执行权威黑名单精确查询",
+        ),
     )
 
-    # ── 连接边 ──
     graph.set_entry_point("preprocess")
     graph.set_finish_point("format_output")
 
     graph.add_edge("preprocess", "locate")
-    graph.add_edge("locate", "segment")
-    graph.add_edge("segment", "recognize")
-
-    # 三级条件路由
+    graph.add_edge("locate", "recognize")
+    graph.add_edge("recognize", "validate")
     graph.add_conditional_edges(
-        "recognize",
-        _route_after_recognize,
+        "validate",
+        _route_after_validate,
         {
-            "human":  "human_review",   # 极低置信度 -> 人工确认
-            "verify": "llm_verify",     # 低置信度    -> RAG 复核
-            "output": "format_output",  # 高置信度    -> 直接输出
+            "human": "human_review",
+            "verify": "llm_verify",
+            "output": "format_output",
+            "error": "format_output",
+        },
+    )
+    graph.add_conditional_edges(
+        "llm_verify",
+        _route_after_verify,
+        {
+            "human": "human_review",
+            "output": "format_output",
         },
     )
     graph.add_edge("human_review", "format_output")
-    graph.add_edge("llm_verify", "format_output")
 
     return graph
 
 
 def create_graph_agent() -> GraphAgent:
-    """创建 PlateAgent GraphAgent 完整实例（v2: Tesseract OCR）。"""
-    graph = _build_recognition_graph()
+    """Create the PlateAgent recognition workflow."""
+
     return GraphAgent(
         name="plate_recognition",
-        description="车牌识别流水线 v2：预处理->定位->分割->Tesseract OCR->{人工/RAG}确认->输出",
-        graph=graph.compile(),
+        description="车牌识别PoC：预处理->定位裁剪->OCR->校验->{候选/人工}复核->输出",
+        graph=_build_recognition_graph().compile(),
     )
 
 
-# 模块级导出
 root_agent = _create_chat_agent()
 recognition_agent = create_graph_agent()

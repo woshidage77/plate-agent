@@ -18,18 +18,17 @@ PlateAgent 是一个基于 **tRPC-Agent SDK、Tesseract OCR、OpenCV、ChromaDB�
 image_path
     │
     ▼
-preprocess → locate → segment → recognize
-                                   │
-                  ┌────────────────┼────────────────┐
-                  ▼                ▼                ▼
-       confidence < 0.5    需要低置信度校正       直接输出
-          human_review        llm_verify       format_output
-                  │                │                ▲
-                  └────────────────┴────────────────┘
-                                   │
-                                   ▼
-                      结果格式化 + 黑名单查询
+preprocess → locate → recognize → validate
+                                    │
+                  ┌─────────────────┼────────────────┐
+                  ▼                 ▼                ▼
+             human_review       llm_verify      format_output
+                  ▲                 │                ▲
+                  └── VLM不可用/不确定 ──────────────┘
 ```
+
+`segment` 垂直投影仍作为实验工具保留，但没有证据证明它能改善当前整牌
+Tesseract OCR，因此不再伪装成主链必经节点。
 
 项目同时提供一个独立的 LlmAgent 对话入口，用于自然语言交互和动态工具选择。识别主流程与对话入口的职责不同：
 
@@ -38,32 +37,38 @@ preprocess → locate → segment → recognize
 
 ## 已实现功能
 
-### 1. Tesseract 双通道 OCR
+### 1. Tesseract 候选集 OCR
 
-- 对原始图片执行一次整牌 OCR；
-- 对 `GaussianBlur(5×5)` 副本再执行一次 OCR；
-- 优先选择识别字符串更长的结果，长度相同时选择平均置信度更高的结果；
+- OpenCV 预处理用于定位，定位坐标从原始彩色图裁剪车牌区域；
+- 原图和定位区域都会进入 OCR 候选集，避免过紧裁剪删除省份字符；
+- 如果首轮候选都不满足车牌结构，再对原图模糊副本补做一次 OCR；
+- 候选选择优先合法结构，其次是长度接近 7/8 位，最后才比较置信度；
 - 使用 `chi_sim + eng` 语言数据处理中文省份简称、字母和数字。
 
 这是一条启发式选择策略，不代表已经得到最优阈值或生产级准确率。
 
 ### 2. 置信度条件路由
 
-- 任一识别项置信度低于 `0.5`：进入 `human_review` 节点；
-- 存在低于 `0.85` 的识别项：进入 `llm_verify` 节点；
+- 结构非法或任一识别项置信度低于 `0.5`：进入 `human_review`；
+- 结构合法但存在低于 `0.85` 的识别项：进入 `llm_verify`；
 - 其余情况：直接进入 `format_output`。
 
-当前阈值用于演示三级分流，尚未经过大规模验证集校准。
+`llm_verify` 会先召回混淆字符候选，再调用可选的 OpenAI-compatible VLM。
+只有合法的结构化结果和足够置信度才能通过；未配置、超时、低置信度或
+响应非法都会使用 Graph interrupt 转人工复核，禁止 Top-1 盲替换。
 
 ### 3. ChromaDB 知识检索
 
 项目维护三个 collection：
 
-- `plate_blacklist`：车辆黑名单记录；
+- `plate_blacklist`：车辆黑名单候选索引；
 - `plate_specs`：车牌规范文档；
 - `confusion_chars`：易混淆字符对照。
 
 当前 `SimpleChineseEmbedding` 使用字符 1-gram/2-gram 计数向量和 L2 归一化，适合离线 Demo 和字符重合检索，不是通用语义 Embedding 模型。
+
+当前 Demo JSON 是黑名单精确事实源；ChromaDB 只召回相似候选，向量距离
+不能直接确认命中。生产升级时应由 MySQL/业务数据库替换 Demo JSON。
 
 ### 4. Session 与 Memory
 
@@ -76,30 +81,38 @@ preprocess → locate → segment → recognize
 
 - `GET /api/health`：健康检查；
 - `POST /api/recognize`：运行 GraphAgent 识别流程并返回 SSE 事件；
+- `POST /api/recognize/review`：提交人工决定并恢复同一个 Graph 检查点；
 - `POST /api/chat`：运行 LlmAgent 对话并返回 SSE 事件；
-- Vue 前端使用 `fetch + ReadableStream` 消费流式响应。
+- Vue 前端使用 `fetch + ReadableStream` 消费流式响应，并提供人工确认/拒绝卡片。
 
 ### 6. 评测骨架
 
 - 30 张带 ground truth 的合成车牌图片；
 - 整牌准确率和字符级准确率；
-- 平均处理耗时；
+- 编辑距离 CER、平均耗时和 P95；
 - 按清晰、模糊、倾斜、噪声条件分组；
+- 系统异常、人工复核、自动放行精确率/覆盖率和错误拦截率；
 - 可选 LLM Judge 辅助评分。
 
 30 张图片主要由系统字体生成后添加扰动，只适合验证评测流程，不能代表真实道路或真实车牌场景效果。
+
+当前代码在本机 Tesseract 5.4 环境对这 30 张图片的回归结果为：21/30
+整牌正确（70%），字符准确率 83.8%，0 个系统异常；11 个自动放行结果
+全部正确，9 个错误结果全部进入复核。完整证据见
+[`eval/regression-after-fixes.md`](eval/regression-after-fixes.md)。
 
 ## 当前重要边界
 
 为了避免把原型包装成生产系统，使用本项目时请注意：
 
-1. `recognize_node` 当前直接读取原始 `image_path` 做双通道 OCR，尚未真正消费定位和字符分割节点的输出；
-2. `llm_verify_node` 名称沿用旧设计，当前没有调用 LLM 或视觉模型，只查询混淆字符并执行确定性候选替换；
-3. `human_review_node` 目前只写入等待标志和提示，没有完成真正的中断、人工回填和恢复；
-4. 黑名单和混淆字符属于小规模结构化数据，字典、SQLite 或关系数据库可能比向量检索更简单可靠；
-5. `/api/recognize` 当前接收服务器本地文件路径，不是安全的远程文件上传接口；
-6. Docker Compose、Redis、OpenTelemetry、Spring Boot 后台等目录或配置存在，不等于已经完成生产部署验证；
-7. README 不提供未经当前版本重新运行得到的准确率、吞吐量或线上用户数据。
+1. 30 张图片主要是合成样本，70% 不能外推到真实道路；倾斜组仍只有 40%；
+2. 当前 VLM 代码和失败降级已实现，但本次回归未配置真实视觉模型，不能声称完成了在线 VLM 效果验证；
+3. 安全门控偏保守：自动覆盖率 36.7%，有 10 个正确结果也进入人工复核；
+4. 字符分割和旧仿射工具是实验能力，不属于当前经过评测支持的主链；
+5. 黑名单权威源仍是 Demo JSON；MySQL 生产事实源尚未接入；
+6. `/api/recognize` 只允许项目目录内的本地图片，尚未实现安全上传、鉴权和限流；
+7. 默认 InMemory 检查点不支持进程重启恢复，真实多实例服务需要外部持久化验证；
+8. Docker Compose、Redis、OpenTelemetry、Spring Boot 后台等目录或配置存在，不等于已经完成生产部署验证。
 
 ## 快速开始
 
@@ -152,6 +165,11 @@ DEEPSEEK_BASE_URL=https://api.deepseek.com
 DEEPSEEK_MODEL=deepseek-chat
 USE_REDIS=false
 CHROMA_PERSIST_DIR=./chroma_data
+
+# 可选；不填写则低置信度结果转人工
+VLM_API_KEY=
+VLM_BASE_URL=
+VLM_MODEL=
 ```
 
 `.env` 已被 Git 忽略，不要把真实密钥提交到仓库。
@@ -192,6 +210,20 @@ curl -N -X POST http://localhost:8000/api/recognize \
 ```
 
 当前接口接收的是服务端能够访问的文件路径，只适用于本地演示。
+路径必须位于 PlateAgent 项目目录内。
+
+如果 SSE 返回 `review_required`，前端可直接填写人工结果；API 客户端则把
+事件中的 `session_id` 与 `interrupt_id` 提交到 `/api/recognize/review`：
+
+```json
+{
+  "user_id": "demo",
+  "session_id": "原会话ID",
+  "interrupt_id": "原中断ID",
+  "status": "approved",
+  "corrected_plate": "宁B66778"
+}
+```
 
 ## 运行评测
 
@@ -239,6 +271,8 @@ plate-agent/
 │   ├── graph_agent.py          # GraphAgent/LlmAgent创建与条件路由
 │   ├── graph_nodes.py          # 7个图节点
 │   ├── graph_state.py          # PlateState状态结构
+│   ├── plate_validation.py     # 车牌结构校验与规范化
+│   ├── vlm_verify.py           # 可选多模态复核与失败降级
 │   ├── llm_agent.py            # 对话入口与FunctionTool注册
 │   ├── session_manager.py      # Session/Memory服务配置
 │   ├── telemetry.py            # OpenTelemetry节点追踪
@@ -267,9 +301,10 @@ plate-agent/
 ## 后续改进方向
 
 - 使用合规真实样本建立可复现基线和失败案例集；
-- 让定位、分割结果真正进入 OCR，而不是只在图结构中经过；
+- 用真实道路样本评估定位 ROI、原图 fallback 和字符分割的增益；
 - 根据验证集校准置信度阈值和人工复核策略；
-- 将混淆字符规则校正改造成有视觉证据、可回退的复核流程；
+- 配置并评测真实 VLM，比较其复核准确率、延迟和成本；
+- 用 MySQL/业务数据库替换 Demo JSON 权威事实源；
 - 为上传、路径、鉴权、限流、日志和异常增加生产安全边界；
 - 对比精确查询、关键词检索、向量检索和混合检索的真实收益；
 - 补充接口测试、故障注入和端到端部署验证。

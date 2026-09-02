@@ -38,3 +38,7 @@ tessdata/
 
 # Test images junction
 test_images/
+
+# Local build and legacy evaluation artifacts
+backend/target/
+eval/dataset/test_plates/plate_*_blurred*.jpg
