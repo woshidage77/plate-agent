@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="900" viewBox="0 0 1480 900" role="img" aria-labelledby="title desc"><title id="title">PLATEAGENT · PlateAgent  /  何时需要人工复核</title><desc id="desc">OpenCV 辅助定位，Tesseract 在多候选中识别。按格式和最低置信度决定直接输出、可选视觉复核或人工回填，最后通过 SSE 送回结果。</desc><g font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">
+<rect x="0" y="0" width="1480" height="900" rx="0" fill="#F6F9FB" stroke="none" stroke-width="1.6"/>
+<rect x="0" y="0" width="1480" height="123" rx="0" fill="#FFFFFF" stroke="none" stroke-width="1.6"/>
+<path d="M0 123H1480" stroke="#D6E2E9" fill="none" stroke-width="2" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="44" y="28" width="66" height="66" rx="16" fill="#1D59B5" stroke="none" stroke-width="1.6"/>
+<path d="M53 53 V44 H64 M90 44 H101 V53 M53 69 V78 H64 M90 78 H101 V69 M59 53 H95 V69 H59 Z M65 61 H69 M75 61 H89" stroke="white" fill="none" stroke-width="2.7" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="134" y="58" font-size="35" font-weight="700" text-anchor="start" letter-spacing="0" fill="#132D42">PlateAgent  /  何时需要人工复核</text>
+<text x="135" y="94" font-size="21" font-weight="400" text-anchor="start" letter-spacing="0" fill="#475F73">GraphAgent 编排七个节点。识别不确定时，保留候选结果供人核对。</text>
+<text x="1431" y="55" font-size="23" font-weight="700" text-anchor="end" letter-spacing="0" fill="#1D59B5">PLATEAGENT</text>
+<text x="1431" y="89" font-size="16" font-weight="700" text-anchor="end" letter-spacing="1.4" fill="#597487">SYSTEM  /  RECOGNITION</text>
+<rect x="46" y="147" width="6" height="23" rx="3" fill="#1D59B5" stroke="none" stroke-width="1.6"/>
+<text x="66" y="167" font-size="23" font-weight="700" text-anchor="start" letter-spacing="0" fill="#132D42">01   提取候选车牌</text>
+<text x="1431" y="167" font-size="19" font-weight="400" text-anchor="end" letter-spacing="0" fill="#475F73">FastAPI 接收识别请求，通过 SSE 向 Vue 页面返回进度和结果</text>
+<rect x="46" y="190" width="311" height="111" rx="16" fill="#FFFFFF" stroke="#D6E2E9" stroke-width="1.6"/>
+<rect x="66" y="214.0" width="42" height="32" rx="8" fill="#ECF2F6" stroke="none" stroke-width="1.6"/>
+<text x="87" y="237.0" font-size="17" font-weight="700" text-anchor="middle" letter-spacing="0" fill="#597487">01</text>
+<text x="121" y="238.0" font-size="25" font-weight="700" text-anchor="start" letter-spacing="0" fill="#132D42">预处理</text>
+<text x="68" y="270.0" font-size="20" font-weight="400" text-anchor="start" letter-spacing="0" fill="#475F73">OpenCV 生成定位用图</text>
+<path d="M364 245.5L396 245.5" stroke="#597487" fill="none" stroke-width="2.5" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M386.0 238.9 L396 245.5 L386.0 252.1" stroke="#597487" fill="none" stroke-width="2.7" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="405" y="190" width="311" height="111" rx="16" fill="#FFFFFF" stroke="#D6E2E9" stroke-width="1.6"/>
+<rect x="425" y="214.0" width="42" height="32" rx="8" fill="#ECF2F6" stroke="none" stroke-width="1.6"/>
+<text x="446" y="237.0" font-size="17" font-weight="700" text-anchor="middle" letter-spacing="0" fill="#597487">02</text>
+<text x="480" y="238.0" font-size="25" font-weight="700" text-anchor="start" letter-spacing="0" fill="#132D42">定位与裁剪</text>
+<text x="427" y="270.0" font-size="20" font-weight="400" text-anchor="start" letter-spacing="0" fill="#475F73">在原始彩色图上裁剪</text>
+<path d="M723 245.5L755 245.5" stroke="#597487" fill="none" stroke-width="2.5" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M745.0 238.9 L755 245.5 L745.0 252.1" stroke="#597487" fill="none" stroke-width="2.7" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="764" y="190" width="311" height="111" rx="16" fill="#FFFFFF" stroke="#D6E2E9" stroke-width="1.6"/>
+<rect x="784" y="214.0" width="42" height="32" rx="8" fill="#ECF2F6" stroke="none" stroke-width="1.6"/>
+<text x="805" y="237.0" font-size="17" font-weight="700" text-anchor="middle" letter-spacing="0" fill="#597487">03</text>
+<text x="839" y="238.0" font-size="25" font-weight="700" text-anchor="start" letter-spacing="0" fill="#132D42">OCR 识别</text>
+<text x="786" y="270.0" font-size="20" font-weight="400" text-anchor="start" letter-spacing="0" fill="#475F73">Tesseract 比较多组候选</text>
+<path d="M1082 245.5L1114 245.5" stroke="#597487" fill="none" stroke-width="2.5" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1104.0 238.9 L1114 245.5 L1104.0 252.1" stroke="#597487" fill="none" stroke-width="2.7" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1123" y="190" width="311" height="111" rx="16" fill="#F0F5FF" stroke="#BBD2FA" stroke-width="1.6"/>
+<rect x="1143" y="214.0" width="42" height="32" rx="8" fill="#E3EDFF" stroke="none" stroke-width="1.6"/>
+<text x="1164" y="237.0" font-size="17" font-weight="700" text-anchor="middle" letter-spacing="0" fill="#1D59B5">04</text>
+<text x="1198" y="238.0" font-size="25" font-weight="700" text-anchor="start" letter-spacing="0" fill="#1D59B5">校验</text>
+<text x="1145" y="270.0" font-size="20" font-weight="400" text-anchor="start" letter-spacing="0" fill="#475F73">格式与最低置信度 c</text>
+<rect x="46" y="332" width="6" height="23" rx="3" fill="#1D59B5" stroke="none" stroke-width="1.6"/>
+<text x="66" y="352" font-size="23" font-weight="700" text-anchor="start" letter-spacing="0" fill="#132D42">02   根据校验结果分流</text>
+<text x="1431" y="352" font-size="19" font-weight="400" text-anchor="end" letter-spacing="0" fill="#475F73">c 取 OCR 识别项中的最低置信度，格式检查优先</text>
+<rect x="46" y="381" width="412" height="76" rx="16" fill="#ECFAF5" stroke="#B1DDD1" stroke-width="1.6"/>
+<text x="68" y="427.0" font-size="23" font-weight="700" text-anchor="start" letter-spacing="0" fill="#057364">格式合法，c ≥ 0.85</text>
+<rect x="46" y="485" width="412" height="94" rx="16" fill="#F0F5FF" stroke="#BBD2FA" stroke-width="1.6"/>
+<text x="68" y="540.0" font-size="23" font-weight="700" text-anchor="start" letter-spacing="0" fill="#1D59B5">格式合法，0.50 ≤ c &lt; 0.85</text>
+<rect x="46" y="631" width="412" height="94" rx="16" fill="#FFFAF1" stroke="#F1D4A3" stroke-width="1.6"/>
+<text x="68" y="686.0" font-size="23" font-weight="700" text-anchor="start" letter-spacing="0" fill="#925110">格式非法，或 c &lt; 0.50</text>
+<rect x="544" y="485" width="500" height="94" rx="16" fill="#F0F5FF" stroke="#BBD2FA" stroke-width="1.6"/>
+<rect x="564" y="500.5" width="42" height="32" rx="8" fill="#E3EDFF" stroke="none" stroke-width="1.6"/>
+<text x="585" y="523.5" font-size="17" font-weight="700" text-anchor="middle" letter-spacing="0" fill="#1D59B5">05</text>
+<text x="619" y="524.5" font-size="25" font-weight="700" text-anchor="start" letter-spacing="0" fill="#1D59B5">候选复核</text>
+<text x="566" y="556.5" font-size="20" font-weight="400" text-anchor="start" letter-spacing="0" fill="#475F73">易混字符检索 · 可选视觉模型</text>
+<rect x="544" y="631" width="500" height="94" rx="16" fill="#FFFAF1" stroke="#F1D4A3" stroke-width="1.6"/>
+<rect x="564" y="646.5" width="42" height="32" rx="8" fill="#FFF0DA" stroke="none" stroke-width="1.6"/>
+<text x="585" y="669.5" font-size="17" font-weight="700" text-anchor="middle" letter-spacing="0" fill="#925110">06</text>
+<text x="619" y="670.5" font-size="25" font-weight="700" text-anchor="start" letter-spacing="0" fill="#925110">人工复核</text>
+<text x="566" y="702.5" font-size="20" font-weight="400" text-anchor="start" letter-spacing="0" fill="#475F73">暂停会话，回填后重新校验格式</text>
+<rect x="1130" y="381" width="304" height="344" rx="16" fill="#FFFFFF" stroke="#D6E2E9" stroke-width="1.6"/>
+<rect x="1150" y="490.5" width="42" height="32" rx="8" fill="#ECF2F6" stroke="none" stroke-width="1.6"/>
+<text x="1171" y="513.5" font-size="17" font-weight="700" text-anchor="middle" letter-spacing="0" fill="#597487">07</text>
+<text x="1205" y="514.5" font-size="25" font-weight="700" text-anchor="start" letter-spacing="0" fill="#132D42">统一输出</text>
+<text x="1152" y="546.5" font-size="20" font-weight="400" text-anchor="start" letter-spacing="0" fill="#475F73">汇总核对结果</text>
+<text x="1152" y="576.5" font-size="20" font-weight="400" text-anchor="start" letter-spacing="0" fill="#475F73">标记完成或异常</text>
+<text x="1152" y="606.5" font-size="20" font-weight="400" text-anchor="start" letter-spacing="0" fill="#475F73">通过 SSE 返回</text>
+<path d="M467 419L1121 419" stroke="#057364" fill="none" stroke-width="2.5" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1111.0 412.4 L1121 419 L1111.0 425.6" stroke="#057364" fill="none" stroke-width="2.7" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="702" y="397" width="187" height="44" rx="4" fill="#F6F9FB" stroke="none" stroke-width="1.6"/>
+<text x="795" y="427" font-size="22" font-weight="700" text-anchor="middle" letter-spacing="0" fill="#057364">直接输出</text>
+<path d="M467 532L535 532" stroke="#1D59B5" fill="none" stroke-width="2.5" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M525.0 525.4 L535 532 L525.0 538.6" stroke="#1D59B5" fill="none" stroke-width="2.7" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1053 532L1121 532" stroke="#1D59B5" fill="none" stroke-width="2.5" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1111.0 525.4 L1121 532 L1111.0 538.6" stroke="#1D59B5" fill="none" stroke-width="2.7" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1087" y="514" font-size="18" font-weight="700" text-anchor="middle" letter-spacing="0" fill="#1D59B5">确认</text>
+<path d="M794 585L794 624" stroke="#925110" fill="none" stroke-width="2.5" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M787.4 614.0 L794 624 L800.6 614.0" stroke="#925110" fill="none" stroke-width="2.7" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="815" y="612" font-size="18" font-weight="700" text-anchor="start" letter-spacing="0" fill="#925110">未确认或不可用</text>
+<path d="M467 678L535 678" stroke="#925110" fill="none" stroke-width="2.5" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M525.0 671.4 L535 678 L525.0 684.6" stroke="#925110" fill="none" stroke-width="2.7" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1053 678L1121 678" stroke="#925110" fill="none" stroke-width="2.5" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1111.0 671.4 L1121 678 L1111.0 684.6" stroke="#925110" fill="none" stroke-width="2.7" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="46" y="769" font-size="20" font-weight="700" text-anchor="start" letter-spacing="0" fill="#132D42">异常分支</text>
+<text x="162" y="769" font-size="20" font-weight="400" text-anchor="start" letter-spacing="0" fill="#475F73">前序处理失败时，校验节点将错误送至统一输出。人工拒绝或回填无效也会保留异常状态。</text>
+<rect x="46" y="812" width="1388" height="62" rx="12" fill="#152F52" stroke="none" stroke-width="1.6"/>
+<text x="70" y="851" font-size="21" font-weight="700" text-anchor="start" letter-spacing="0" fill="#AFD3FF">本机演示扩展</text>
+<text x="239" y="851" font-size="21" font-weight="500" text-anchor="start" letter-spacing="0" fill="#FFFFFF">浏览器上传图片，Vue 将识别记录交给 Spring Boot 写入 MySQL。公开版主流程使用项目内图片路径。</text>
+</g></svg>

@@ -12,20 +12,11 @@ PlateAgent 是一个基于 **tRPC-Agent SDK、Tesseract OCR、OpenCV、ChromaDB�
 
 ## 项目概览
 
-识别主流程由 GraphAgent 编排，当前源码共注册 7 个节点：
+![PlateAgent 七节点识别架构图，包括直接输出、候选复核和人工复核三条路径](docs/architecture.svg)
 
-```text
-image_path
-    │
-    ▼
-preprocess → locate → recognize → validate
-                                    │
-                  ┌─────────────────┼────────────────┐
-                  ▼                 ▼                ▼
-             human_review       llm_verify      format_output
-                  ▲                 │                ▲
-                  └── VLM不可用/不确定 ──────────────┘
-```
+[打开大图](docs/architecture.svg) · [GraphAgent 路由定义](agent/graph_agent.py) · [节点实现](agent/graph_nodes.py)
+
+本仓库的识别入口使用项目内图片路径。图底部的浏览器上传和识别记录写入属于本机演示扩展。视觉模型为可选配置，无法确认时转人工复核。
 
 `segment` 垂直投影仍作为实验工具保留，但没有证据证明它能改善当前整牌
 Tesseract OCR，因此不再伪装成主链必经节点。
